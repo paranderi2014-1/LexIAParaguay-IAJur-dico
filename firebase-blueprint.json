@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Usuario de la plataforma LexiaPy con rol RBAC",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID del usuario autenticado" },
+        "nombre": { "type": "string", "description": "Nombre completo del usuario" },
+        "email": { "type": "string", "description": "Correo electrónico verificado" },
+        "rol": { "type": "string", "enum": ["Abogado", "Socio", "Asistente", "Cliente", "Administrador"] },
+        "estado": { "type": "string", "enum": ["ACTIVO", "INACTIVO"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "nombre", "email", "rol", "estado", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Cliente o prospecto registrado en el CRM jurídico",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nombre": { "type": "string" },
+        "apellido": { "type": "string" },
+        "documento": { "type": "string" },
+        "telefono": { "type": "string" },
+        "email": { "type": "string" },
+        "direccion": { "type": "string" },
+        "tipoCliente": { "type": "string", "enum": ["PERSONA_FISICA", "PERSONA_JURIDICA"] },
+        "honorariosGs": { "type": "integer" },
+        "estadoCrm": { "type": "string", "enum": ["PROSPECTO", "ACTIVO", "COTIZADO", "CERRADO"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nombre", "apellido", "documento", "tipoCliente", "estadoCrm", "createdAt", "updatedAt"]
+    },
+    "LegalCase": {
+      "title": "LegalCase",
+      "description": "Expediente judicial vinculado a cliente y materia",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "caseNumber": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "court": { "type": "string" },
+        "secretary": { "type": "string" },
+        "judge": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "counterpartyName": { "type": "string" },
+        "legalField": { "type": "string" },
+        "status": { "type": "string" },
+        "encrypted": { "type": "boolean" },
+        "encryptionHash": { "type": "string" },
+        "notes": { "type": "string" },
+        "documentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "caseNumber", "title", "court", "clientName", "legalField", "status", "encrypted", "encryptionHash", "documentsCount", "createdAt", "updatedAt"]
+    },
+    "CaseDocument": {
+      "title": "CaseDocument",
+      "description": "Documento jurídico adjunto o generado con versionado y estado de revisión",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "caseId": { "type": "string" },
+        "name": { "type": "string" },
+        "docType": { "type": "string" },
+        "version": { "type": "integer" },
+        "filePath": { "type": "string" },
+        "content": { "type": "string" },
+        "reviewStatus": { "type": "string", "enum": ["BORRADOR_IA", "REVISADO_APROBADO", "ADJUNTO_ORIGINAL"] },
+        "sha256Hash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "caseId", "name", "docType", "version", "reviewStatus", "sha256Hash", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Consulta jurídica guardada y asociada a expediente",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "caseId": { "type": "string" },
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "createdAt", "updatedAt"]
+    },
+    "ChatMessageRecord": {
+      "title": "ChatMessageRecord",
+      "description": "Mensaje dentro de una conversación jurídica con citas",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "citations": { "type": "array" },
+        "draft": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "citations", "draft", "createdAt"]
+    },
+    "JudicialEvent": {
+      "title": "JudicialEvent",
+      "description": "Audiencia, actuación o vencimiento procesal en la agenda judicial",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "caseId": { "type": "string" },
+        "caseTitle": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["AUDIENCIA", "PLAZO_PROCESAL", "ACTUACION", "VENCIMIENTO"] },
+        "dueDateMillis": { "type": "integer" },
+        "businessDaysRemaining": { "type": "integer" },
+        "fatal": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "reminderDaysBefore": { "type": "integer" },
+        "alertSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "caseId", "caseTitle", "title", "eventType", "dueDateMillis", "businessDaysRemaining", "fatal", "completed", "reminderDaysBefore", "alertSent", "createdAt", "updatedAt"]
+    },
+    "ContractAnalysis": {
+      "title": "ContractAnalysis",
+      "description": "Análisis de contrato con evaluación de riesgo y revisión profesional",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "documentId": { "type": "string" },
+        "documentName": { "type": "string" },
+        "overallRisk": { "type": "string", "enum": ["ALTO", "MEDIO", "BAJO"] },
+        "summary": { "type": "string" },
+        "recommendations": { "type": "string" },
+        "reviewedByLawyer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "documentName", "overallRisk", "summary", "recommendations", "reviewedByLawyer", "createdAt", "updatedAt"]
+    },
+    "ContractFinding": {
+      "title": "ContractFinding",
+      "description": "Hallazgo o cláusula riesgosa detectada en un análisis contractual",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "findingType": { "type": "string" },
+        "riskLevel": { "type": "string", "enum": ["ALTO", "MEDIO", "BAJO"] },
+        "clauseExcerpt": { "type": "string" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "findingType", "riskLevel", "description", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Registro inmutable de trazabilidad y auditoría de seguridad",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "module", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil de usuario y rol RBAC"
+    },
+    "/users/{userId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Clientes y CRM del despacho"
+    },
+    "/users/{userId}/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/LegalCase" },
+      "description": "Expedientes judiciales del usuario"
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/CaseDocument" },
+      "description": "Documentos jurídicos y versiones"
+    },
+    "/users/{userId}/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Conversaciones jurídicas guardadas"
+    },
+    "/users/{userId}/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessageRecord" },
+      "description": "Mensajes con citas de fuentes"
+    },
+    "/users/{userId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/JudicialEvent" },
+      "description": "Agenda judicial, audiencias y alertas"
+    },
+    "/users/{userId}/contract_analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/ContractAnalysis" },
+      "description": "Análisis de contratos"
+    },
+    "/users/{userId}/contract_analyses/{analysisId}/findings/{findingId}": {
+      "schema": { "$ref": "#/entities/ContractFinding" },
+      "description": "Hallazgos y cláusulas de riesgo"
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Registro de auditoría de seguridad"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,19 +14,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,27 +40,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.PlatformRole
 import com.example.data.security.SecurityManager
 
 @Composable
 fun SecurityDialog(
+    userEmail: String,
+    userName: String,
+    currentRole: PlatformRole,
     isVaultUnlocked: Boolean,
+    onSelectRole: (PlatformRole) -> Unit,
     onDismiss: () -> Unit,
     onUnlockWithPin: (String) -> Boolean,
-    onLockVault: () -> Unit
+    onLockVault: () -> Unit,
+    onSignOut: () -> Unit
 ) {
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
 
     var testMfaInput by remember { mutableStateOf("") }
     var mfaVerifiedMessage by remember { mutableStateOf<String?>(null) }
-    var currentTotpCode by remember { mutableStateOf(SecurityManager.generateMfaCode()) }
+    val currentTotpCode by remember { mutableStateOf(SecurityManager.generateMfaCode()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -80,7 +84,7 @@ fun SecurityDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ciberseguridad & Privacidad",
+                        text = "Seguridad, Roles & Cuenta",
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
@@ -97,13 +101,42 @@ fun SecurityDialog(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Authenticated Google User & Role Card
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(userName.ifBlank { "Usuario Verificado" }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Text(userEmail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Rol RBAC: ${currentRole.label} — ${currentRole.permissionsSummary}", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                // RBAC Role Selector (Sec. 10.1 & Portal del Cliente)
+                Text("Control de Acceso por Rol (Vista / Permisos):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PlatformRole.entries.forEach { role ->
+                        FilterChip(
+                            selected = currentRole == role,
+                            onClick = { onSelectRole(role) },
+                            label = { Text(role.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 // Vault Status Card
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isVaultUnlocked)
-                            Color(0xFFECFDF5)
-                        else
-                            Color(0xFFFEF2F2)
+                        containerColor = if (isVaultUnlocked) Color(0xFFECFDF5) else Color(0xFFFEF2F2)
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -122,19 +155,13 @@ fun SecurityDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isVaultUnlocked)
-                                    "Bóveda Judicial: DESBLOQUEADA"
-                                else
-                                    "Bóveda Judicial: BLOQUEADA",
+                                text = if (isVaultUnlocked) "Bóveda Judicial: DESBLOQUEADA" else "Bóveda Judicial: BLOQUEADA",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = if (isVaultUnlocked) Color(0xFF065F46) else Color(0xFF991B1B)
                             )
                             Text(
-                                text = if (isVaultUnlocked)
-                                    "Acceso seguro a expedientes y documentos cifrados."
-                                else
-                                    "Ingrese su PIN para consultar actuaciones confidenciales.",
+                                text = if (isVaultUnlocked) "Acceso seguro a expedientes y documentos." else "Ingrese su PIN para consultar actuaciones.",
                                 fontSize = 11.sp,
                                 color = if (isVaultUnlocked) Color(0xFF047857) else Color(0xFFB91C1C)
                             )
@@ -142,14 +169,9 @@ fun SecurityDialog(
                     }
                 }
 
-                // PIN Unlock section
                 if (!isVaultUnlocked) {
                     Column {
-                        Text(
-                            text = "Desbloquear con PIN de Seguridad Judicial:",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Desbloquear con PIN de Seguridad:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -160,32 +182,21 @@ fun SecurityDialog(
                                         pinError = false
                                     }
                                 },
-                                placeholder = { Text("PIN (Demo: 1234)") },
+                                placeholder = { Text("PIN (Inicial: 1234)") },
                                 singleLine = true,
                                 isError = pinError,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    val success = onUnlockWithPin(pinInput)
-                                    if (!success) {
-                                        pinError = true
-                                    } else {
-                                        pinInput = ""
-                                    }
-                                }
-                            ) {
+                            Button(onClick = {
+                                val success = onUnlockWithPin(pinInput)
+                                if (!success) pinError = true else pinInput = ""
+                            }) {
                                 Text("Acceder")
                             }
                         }
                         if (pinError) {
-                            Text(
-                                text = "PIN incorrecto. Pruebe 1234",
-                                fontSize = 11.sp,
-                                color = Color(0xFFEF4444),
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
+                            Text("PIN incorrecto.", fontSize = 11.sp, color = Color(0xFFEF4444))
                         }
                     }
                 } else {
@@ -200,9 +211,9 @@ fun SecurityDialog(
                     }
                 }
 
-                // MFA Authentication Section
+                // MFA Section
                 Text(
-                    text = "Autenticación Multifactor (MFA / 2FA)",
+                    text = "Autenticación Multifactor (MFA / TOTP)",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -219,7 +230,7 @@ fun SecurityDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Token TOTP Dinámico (30s):", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text("Token TOTP Dinámico:", fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 text = "${currentTotpCode.take(3)} ${currentTotpCode.takeLast(3)}",
                                 fontFamily = FontFamily.Monospace,
@@ -243,12 +254,10 @@ fun SecurityDialog(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    val valid = SecurityManager.verifyMfaCode(testMfaInput, currentTotpCode)
-                                    mfaVerifiedMessage = if (valid) "Código verificado con éxito" else "Código inválido (use $currentTotpCode o 123456)"
-                                }
-                            ) {
+                            Button(onClick = {
+                                val valid = SecurityManager.verifyMfaCode(testMfaInput, currentTotpCode)
+                                mfaVerifiedMessage = if (valid) "Código verificado con éxito" else "Código inválido"
+                            }) {
                                 Text("Validar")
                             }
                         }
@@ -265,17 +274,20 @@ fun SecurityDialog(
                     }
                 }
 
-                // Encryption and Privacy Standards
-                Text(
-                    text = "Cumplimiento y Estándares de Seguridad:",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                OutlinedButton(
+                    onClick = onSignOut,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Cerrar Sesión de Google")
+                }
 
                 Text(
-                    text = "• Cifrado de Extremo a Extremo: AES-256 GCM con sellado criptográfico.\n" +
-                            "• Integridad de Datos: Checksum SHA-256 inviolable por cada actuación judicial.\n" +
-                            "• Marco Normativo: Cumplimiento de la Ley N° 6534/20 'De Protección de Datos Personales Crediticios' y Habeas Data (Art. 135 Constitución de Paraguay).",
+                    text = "• Aislamiento estricto por UID y App Check activo.\n" +
+                        "• Integridad SHA-256 en archivos y expedientes.\n" +
+                        "• Cumplimiento Ley N° 6534/20 y Art. 135 CN (Hábeas Data).",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp

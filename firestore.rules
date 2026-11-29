@@ -1,0 +1,351 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HARDENED GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.rol in ['Abogado', 'Socio', 'Asistente', 'Cliente', 'Administrador'] &&
+             data.estado in ['ACTIVO', 'INACTIVO'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClient(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 100 &&
+             data.apellido is string && data.apellido.size() >= 1 && data.apellido.size() <= 100 &&
+             data.documento is string && data.documento.size() >= 1 && data.documento.size() <= 40 &&
+             data.tipoCliente in ['PERSONA_FISICA', 'PERSONA_JURIDICA'] &&
+             data.estadoCrm in ['PROSPECTO', 'ACTIVO', 'COTIZADO', 'CERRADO'] &&
+             (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 40)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+             (!('direccion' in data) || (data.direccion is string && data.direccion.size() <= 250)) &&
+             (!('honorariosGs' in data) || (data.honorariosGs is int && data.honorariosGs >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLegalCase(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.court is string && data.court.size() >= 1 && data.court.size() <= 200 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150 &&
+             data.legalField is string && data.legalField.size() >= 1 && data.legalField.size() <= 60 &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 60 &&
+             data.encrypted is bool &&
+             data.encryptionHash is string && data.encryptionHash.size() >= 16 && data.encryptionHash.size() <= 128 &&
+             data.documentsCount is int && data.documentsCount >= 0 && data.documentsCount <= 10000 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+             (!('secretary' in data) || (data.secretary is string && data.secretary.size() <= 100)) &&
+             (!('judge' in data) || (data.judge is string && data.judge.size() <= 150)) &&
+             (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128)) &&
+             (!('counterpartyName' in data) || (data.counterpartyName is string && data.counterpartyName.size() <= 150)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 5000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCaseDocument(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.caseId is string && data.caseId.size() >= 1 && data.caseId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+             data.docType is string && data.docType.size() >= 1 && data.docType.size() <= 60 &&
+             data.version is int && data.version >= 1 && data.version <= 1000 &&
+             data.reviewStatus in ['BORRADOR_IA', 'REVISADO_APROBADO', 'ADJUNTO_ORIGINAL'] &&
+             data.sha256Hash is string && data.sha256Hash.size() >= 16 && data.sha256Hash.size() <= 128 &&
+             (!('filePath' in data) || (data.filePath is string && data.filePath.size() <= 500)) &&
+             (!('content' in data) || (data.content is string && data.content.size() <= 50000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             (!('caseId' in data) || (data.caseId is string && data.caseId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessageRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 30000 &&
+             data.citations is list && data.citations.size() <= 20 &&
+             (data.citations.size() == 0 || data.citations[0] is string) &&
+             data.draft is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJudicialEvent(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.caseId is string && data.caseId.size() >= 1 && data.caseId.size() <= 128 &&
+             data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 250 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.eventType in ['AUDIENCIA', 'PLAZO_PROCESAL', 'ACTUACION', 'VENCIMIENTO'] &&
+             data.dueDateMillis is int &&
+             data.businessDaysRemaining is int && data.businessDaysRemaining >= -3650 && data.businessDaysRemaining <= 3650 &&
+             data.fatal is bool &&
+             data.completed is bool &&
+             data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 90 &&
+             data.alertSent is bool &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContractAnalysis(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.documentName is string && data.documentName.size() >= 1 && data.documentName.size() <= 250 &&
+             data.overallRisk in ['ALTO', 'MEDIO', 'BAJO'] &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 10000 &&
+             data.recommendations is string && data.recommendations.size() >= 1 && data.recommendations.size() <= 10000 &&
+             data.reviewedByLawyer is bool &&
+             (!('documentId' in data) || (data.documentId is string && data.documentId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContractFinding(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.findingType is string && data.findingType.size() >= 1 && data.findingType.size() <= 120 &&
+             data.riskLevel in ['ALTO', 'MEDIO', 'BAJO'] &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 5000 &&
+             (!('clauseExcerpt' in data) || (data.clauseExcerpt is string && data.clauseExcerpt.size() <= 3000)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+             data.module is string && data.module.size() >= 1 && data.module.size() <= 80 &&
+             data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevent self-assigning Administrador role unless verified admin
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'nombre', 'email', 'rol', 'estado', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'nombre', 'email', 'rol', 'estado', 'createdAt', 'updatedAt']) &&
+                       (incoming().rol in ['Abogado', 'Socio', 'Asistente', 'Cliente'] || isAdmin()) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().rol == existing().rol &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'email', 'estado', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Clients / CRM
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(clientId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'nombre', 'apellido', 'documento', 'tipoCliente', 'estadoCrm', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'nombre', 'apellido', 'documento', 'telefono', 'email', 'direccion', 'tipoCliente', 'honorariosGs', 'estadoCrm', 'createdAt', 'updatedAt']) &&
+                         isValidClient(incoming());
+        allow update: if isValidId(clientId) &&
+                         isOwner(userId) &&
+                         isValidClient(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'apellido', 'documento', 'telefono', 'email', 'direccion', 'tipoCliente', 'honorariosGs', 'estadoCrm', 'updatedAt']);
+        allow delete: if isValidId(clientId) && isOwner(userId);
+      }
+
+      // Expedientes (Cases)
+      match /cases/{caseId} {
+        allow get: if isValidId(caseId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(caseId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'caseNumber', 'title', 'court', 'clientName', 'legalField', 'status', 'encrypted', 'encryptionHash', 'documentsCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'caseNumber', 'title', 'description', 'court', 'secretary', 'judge', 'clientId', 'clientName', 'counterpartyName', 'legalField', 'status', 'encrypted', 'encryptionHash', 'notes', 'documentsCount', 'createdAt', 'updatedAt']) &&
+                         isValidLegalCase(incoming());
+        allow update: if isValidId(caseId) &&
+                         isOwner(userId) &&
+                         isValidLegalCase(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'CONCLUIDO' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['caseNumber', 'title', 'description', 'court', 'secretary', 'judge', 'clientId', 'clientName', 'counterpartyName', 'legalField', 'status', 'encrypted', 'encryptionHash', 'notes', 'documentsCount', 'updatedAt']);
+        allow delete: if isValidId(caseId) && isOwner(userId);
+      }
+
+      // Documentos
+      match /documents/{docId} {
+        allow get: if isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(docId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'caseId', 'name', 'docType', 'version', 'reviewStatus', 'sha256Hash', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'caseId', 'name', 'docType', 'version', 'filePath', 'content', 'reviewStatus', 'sha256Hash', 'createdAt', 'updatedAt']) &&
+                         isValidCaseDocument(incoming());
+        allow update: if isValidId(docId) &&
+                         isOwner(userId) &&
+                         isValidCaseDocument(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'version', 'filePath', 'content', 'reviewStatus', 'sha256Hash', 'updatedAt']);
+        allow delete: if isValidId(docId) && isOwner(userId);
+      }
+
+      // Conversaciones y Mensajes
+      match /conversations/{convId} {
+        allow get: if isValidId(convId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(convId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'caseId', 'title', 'createdAt', 'updatedAt']) &&
+                         isValidConversation(incoming());
+        allow update: if isValidId(convId) &&
+                         isOwner(userId) &&
+                         isValidConversation(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['caseId', 'title', 'updatedAt']);
+        allow delete: if isValidId(convId) && isOwner(userId);
+
+        match /messages/{msgId} {
+          allow get: if isValidId(msgId) && isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isValidId(msgId) &&
+                           isOwner(userId) &&
+                           incoming().userId == userId &&
+                           incoming().keys().hasAll(['userId', 'role', 'content', 'citations', 'draft', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'role', 'content', 'citations', 'draft', 'createdAt']) &&
+                           isValidChatMessageRecord(incoming());
+          allow update: if false;
+          allow delete: if isValidId(msgId) && isOwner(userId);
+        }
+      }
+
+      // Eventos y Alertas Judiciales
+      match /events/{eventId} {
+        allow get: if isValidId(eventId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(eventId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'caseId', 'caseTitle', 'title', 'eventType', 'dueDateMillis', 'businessDaysRemaining', 'fatal', 'completed', 'reminderDaysBefore', 'alertSent', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'caseId', 'caseTitle', 'title', 'description', 'eventType', 'dueDateMillis', 'businessDaysRemaining', 'fatal', 'completed', 'reminderDaysBefore', 'alertSent', 'createdAt', 'updatedAt']) &&
+                         isValidJudicialEvent(incoming());
+        allow update: if isValidId(eventId) &&
+                         isOwner(userId) &&
+                         isValidJudicialEvent(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'eventType', 'dueDateMillis', 'businessDaysRemaining', 'fatal', 'completed', 'reminderDaysBefore', 'alertSent', 'updatedAt']);
+        allow delete: if isValidId(eventId) && isOwner(userId);
+      }
+
+      // Análisis de Contratos y Hallazgos
+      match /contract_analyses/{analysisId} {
+        allow get: if isValidId(analysisId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(analysisId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'documentName', 'overallRisk', 'summary', 'recommendations', 'reviewedByLawyer', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'documentId', 'documentName', 'overallRisk', 'summary', 'recommendations', 'reviewedByLawyer', 'createdAt', 'updatedAt']) &&
+                         isValidContractAnalysis(incoming());
+        allow update: if isValidId(analysisId) &&
+                         isOwner(userId) &&
+                         isValidContractAnalysis(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reviewedByLawyer', 'recommendations', 'updatedAt']);
+        allow delete: if isValidId(analysisId) && isOwner(userId);
+
+        match /findings/{findingId} {
+          allow get: if isValidId(findingId) && isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isValidId(findingId) &&
+                           isOwner(userId) &&
+                           incoming().userId == userId &&
+                           incoming().keys().hasAll(['userId', 'findingType', 'riskLevel', 'description', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'findingType', 'riskLevel', 'clauseExcerpt', 'description', 'createdAt']) &&
+                           isValidContractFinding(incoming());
+          allow update: if false;
+          allow delete: if isValidId(findingId) && isOwner(userId);
+        }
+      }
+
+      // Auditoría de Seguridad (Append-only)
+      match /audit_logs/{logId} {
+        allow get: if isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(logId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'action', 'module', 'detail', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'action', 'module', 'detail', 'createdAt']) &&
+                         isValidAuditLog(incoming());
+        allow update, delete: if false;
+      }
+    }
+  }
+}

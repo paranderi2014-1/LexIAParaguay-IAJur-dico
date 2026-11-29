@@ -11,9 +11,12 @@ data class DeadlineEntity(
     val caseTitle: String,
     val title: String,
     val description: String,
+    val eventType: String = "PLAZO_PROCESAL",
     val dueDateMillis: Long,
     val businessDaysRemaining: Int,
     val isFatal: Boolean,
     val isCompleted: Boolean,
+    val reminderDaysBefore: Int = 2,
+    val alertSent: Boolean = false,
     val reminderHour: Int = 9
 )

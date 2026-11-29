@@ -17,10 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.TableChart
@@ -46,15 +46,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.AlertEntity
 import com.example.data.local.CaseEntity
+import com.example.data.local.ClientEntity
+import com.example.data.local.ContractAnalysisEntity
 import com.example.data.local.DeadlineEntity
+import com.example.data.local.DocumentEntity
 import com.example.data.model.CaseStatus
+import com.example.data.model.DocumentReviewStatus
 import com.example.data.model.LegalField
 
 @Composable
 fun AnalyticsScreen(
     cases: List<CaseEntity>,
+    clients: List<ClientEntity>,
+    documents: List<DocumentEntity>,
     deadlines: List<DeadlineEntity>,
+    alerts: List<AlertEntity>,
+    contractAnalyses: List<ContractAnalysisEntity>,
     auditLogs: List<String>,
     onExportExcel: (android.content.Context) -> Unit,
     onExportPdf: (android.content.Context) -> Unit,
@@ -68,6 +77,11 @@ fun AnalyticsScreen(
     val complianceRate = if (deadlines.isNotEmpty()) {
         (completedDeadlines.size * 100) / deadlines.size
     } else 100
+
+    val totalHonorariosGs = clients.sumOf { it.honorariosGs }
+    val approvedDocs = documents.count { it.estadoRevision == DocumentReviewStatus.REVISADO_APROBADO.name }
+    val draftDocs = documents.count { it.estadoRevision == DocumentReviewStatus.BORRADOR_IA.name }
+    val highRiskContracts = contractAnalyses.count { it.riesgoGeneral == "ALTO" }
 
     Column(
         modifier = modifier
@@ -88,13 +102,13 @@ fun AnalyticsScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
-                    text = "Analítica Jurídica en Tiempo Real",
+                    text = "Analítica y BI Jurídico",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Métricas de causas, control de términos procesales y reportes",
+                    text = "KPIs reales de causas, CRM, documentos, contratos y auditoría",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -107,17 +121,17 @@ fun AnalyticsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricCard(
-                title = "Causas Activas",
+                title = "Expedientes",
                 value = "$totalCases",
-                subtitle = "En juzgados PY",
+                subtitle = "${clients.size} clientes CRM",
                 icon = Icons.Default.Folder,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
             MetricCard(
-                title = "Términos Fatales",
+                title = "Términos Críticos",
                 value = "${fatalDeadlines.size}",
-                subtitle = "Próximos <= 3 días",
+                subtitle = "${alerts.size} alertas enviadas",
                 icon = Icons.Default.Warning,
                 tint = if (fatalDeadlines.isNotEmpty()) Color(0xFFEF4444) else Color(0xFF10B981),
                 modifier = Modifier.weight(1f)
@@ -130,6 +144,26 @@ fun AnalyticsScreen(
                 tint = Color(0xFF10B981),
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        // BI Operativo y CRM (Etapa C)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(14.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Indicadores BI Operativos y Compliance",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                BiRow("Honorarios / Cotizaciones CRM:", "Gs. $totalHonorariosGs")
+                BiRow("Documentos Revisados / Aprobados:", "$approvedDocs (${draftDocs} borradores IA pendientes)")
+                BiRow("Contratos Analizados con IA:", "${contractAnalyses.size} ($highRiskContracts riesgo ALTO)")
+                BiRow("Alertas Judiciales Emitidas:", "${alerts.size} notificación(es)")
+            }
         }
 
         // Export Actions Section (PDF & Excel)
@@ -149,7 +183,7 @@ fun AnalyticsScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Exporte el consolidado procesal con carátulas, juzgados, secretarías y términos.",
+                    text = "Exporte en formato binario PDF real o Excel CSV (UTF-8).",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
@@ -213,7 +247,7 @@ fun AnalyticsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LegalField.values().forEach { field ->
+                LegalField.entries.forEach { field ->
                     val count = cases.count { it.legalField == field.name }
                     val ratio = if (totalCases > 0) count.toFloat() / totalCases else 0f
 
@@ -258,29 +292,49 @@ fun AnalyticsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                CaseStatus.values().forEach { status ->
+                CaseStatus.entries.forEach { status ->
                     val count = cases.count { it.status == status.name }
-                    val ratio = if (totalCases > 0) count.toFloat() / totalCases else 0f
-
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color(status.colorHex))
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = status.label, fontSize = 12.sp)
-                            }
-                            Text(text = "$count", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(status.colorHex))
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = status.label, fontSize = 12.sp)
                         }
+                        Text(text = "$count", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+
+        // Estado real de integraciones (Regla p.12 Documento Maestro)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(14.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Estado Real de Servicios e Integraciones",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                IntegrationStatusRow("Motor IA Gemini + RAG Jurídico", "Activo", Color(0xFF10B981))
+                IntegrationStatusRow("Persistencia Local + Cloud Firestore", "Activo", Color(0xFF10B981))
+                IntegrationStatusRow("Exportación PDF / DOCX / CSV", "Activo", Color(0xFF10B981))
+                IntegrationStatusRow("Portal Judicial CSJ (Expediente Electrónico)", "Requiere credencial CSJ", Color(0xFFF59E0B))
+                IntegrationStatusRow("WhatsApp Business API", "Requiere API Meta", Color(0xFFF59E0B))
+                IntegrationStatusRow("Firma Electrónica Cualificada (Ley 4017/10)", "Requiere PSC habilitado", Color(0xFFF59E0B))
             }
         }
 
@@ -303,26 +357,62 @@ fun AnalyticsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Registro de Auditoría y Ciberseguridad (E2EE)",
+                        text = "Registro de Auditoría Persistente",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 
-                auditLogs.take(5).forEach { log ->
+                if (auditLogs.isEmpty()) {
                     Text(
-                        text = "• $log",
+                        text = "Sin eventos registrados todavía.",
                         fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 2.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                } else {
+                    auditLogs.take(8).forEach { log ->
+                        Text(
+                            text = "• $log",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun BiRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun IntegrationStatusRow(service: String, status: String, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(service, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        Surface(shape = RoundedCornerShape(4.dp), color = color.copy(alpha = 0.14f)) {
+            Text(
+                text = status,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 

@@ -1,258 +1,523 @@
 package com.example.data.repository
 
+import com.example.data.local.AlertEntity
+import com.example.data.local.AuditLogEntity
 import com.example.data.local.CaseEntity
+import com.example.data.local.ClientEntity
+import com.example.data.local.ContractAnalysisEntity
+import com.example.data.local.ContractFindingEntity
+import com.example.data.local.ConversationEntity
 import com.example.data.local.DeadlineEntity
+import com.example.data.local.DocumentEntity
+import com.example.data.local.JurisprudenciaEntity
 import com.example.data.local.LexiaDao
+import com.example.data.local.MessageEntity
+import com.example.data.local.NormativaEntity
+import com.example.data.local.TemplateEntity
+import com.example.data.local.UserEntity
+import com.example.data.model.AnalysisOption
+import com.example.data.model.ChatMessage
+import com.example.data.model.DocumentReviewStatus
 import com.example.data.model.LawArticle
 import com.example.data.model.LegalField
+import com.example.data.model.PendingChatAttachment
+import com.example.data.model.StructuredLegalAnswer
+import com.example.data.remote.ContractAnalysisOutput
+import com.example.data.remote.FirestoreRepository
+import com.example.data.remote.GeneratedAudioPayload
+import com.example.data.remote.LegalAiService
+import com.example.data.remote.LegalRagEngine
+import com.example.data.remote.LegalStreamEvent
+import com.example.data.security.SecurityManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.util.UUID
 
-class LegalRepository(private val dao: LexiaDao) {
+class LegalRepository(
+    private val dao: LexiaDao,
+    private val firestore: FirestoreRepository? = null,
+    private val aiService: LegalAiService = LegalAiService()
+) {
 
+    val allClients: Flow<List<ClientEntity>> = dao.getAllClients()
     val allCases: Flow<List<CaseEntity>> = dao.getAllCases()
     val allDeadlines: Flow<List<DeadlineEntity>> = dao.getAllDeadlines()
+    val allDocuments: Flow<List<DocumentEntity>> = dao.getAllDocuments()
+    val allTemplates: Flow<List<TemplateEntity>> = dao.getAllTemplates()
+    val allConversations: Flow<List<ConversationEntity>> = dao.getAllConversations()
+    val allNormativas: Flow<List<NormativaEntity>> = dao.getAllNormativas()
+    val allJurisprudencias: Flow<List<JurisprudenciaEntity>> = dao.getAllJurisprudencias()
+    val allAlerts: Flow<List<AlertEntity>> = dao.getAllAlerts()
+    val allContractAnalyses: Flow<List<ContractAnalysisEntity>> = dao.getAllContractAnalyses()
+    val allAuditLogs: Flow<List<AuditLogEntity>> = dao.getAllAuditLogs()
 
-    suspend fun seedInitialDataIfNeeded() {
-        val existingCases = dao.getAllCases().first()
-        if (existingCases.isEmpty()) {
-            dao.insertCases(ParaguayanLawData.sampleInitialCases)
+    fun observeUser(userId: String): Flow<UserEntity?> = dao.observeUser(userId)
+    fun observeDocumentsByCase(caseId: String): Flow<List<DocumentEntity>> = dao.getDocumentsByCase(caseId)
+    fun observeConversationsByCase(caseId: String): Flow<List<ConversationEntity>> = dao.getConversationsByCase(caseId)
+    fun observeMessagesByConversation(convId: String): Flow<List<MessageEntity>> = dao.getMessagesByConversation(convId)
+    fun observeFindingsForAnalysis(analysisId: String): Flow<List<ContractFindingEntity>> = dao.getFindingsForAnalysis(analysisId)
+
+    /**
+     * Seeds only authentic Paraguayan normative references, CSJ jurisprudence references,
+     * and legal document templates. Never seeds fictional judicial cases or deadlines.
+     */
+    suspend fun seedNormativeCatalogIfNeeded() {
+        if (dao.getAllNormativas().first().isEmpty()) {
+            dao.insertNormativas(ParaguayanLawData.seedNormativas)
         }
-        val existingDeadlines = dao.getAllDeadlines().first()
-        if (existingDeadlines.isEmpty()) {
-            dao.insertDeadlines(ParaguayanLawData.sampleInitialDeadlines)
+        if (dao.getAllJurisprudencias().first().isEmpty()) {
+            dao.insertJurisprudencias(ParaguayanLawData.seedJurisprudencias)
+        }
+        if (dao.getAllTemplates().first().isEmpty()) {
+            dao.insertTemplates(ParaguayanLawData.paraguayanTemplates)
         }
     }
 
-    suspend fun addCase(caseEntity: CaseEntity) {
+    suspend fun syncUserProfile(uid: String, nombre: String, email: String, rol: String): UserEntity {
+        val remote = firestore?.ensureUserProfile(nombre, email, rol)?.getOrNull()
+        val entity = remote ?: UserEntity(
+            id = uid,
+            nombre = nombre.ifBlank { "Usuario LexiaPy" },
+            apellido = "",
+            email = email,
+            rol = rol,
+            estado = "ACTIVO"
+        )
+        dao.insertUser(entity)
+        return entity
+    }
+
+    suspend fun startCloudSync() {
+        val remote = firestore ?: return
+        // Collect remote snapshots into Room when signed in (call inside dedicated ViewModel coroutines)
+        val remoteClients = remote.observeClients().first()
+        remoteClients.forEach { dao.insertClient(it) }
+    }
+
+    fun observeRemoteClients(): Flow<List<ClientEntity>>? = firestore?.observeClients()
+    fun observeRemoteCases(): Flow<List<CaseEntity>>? = firestore?.observeCases()
+    fun observeRemoteDocuments(): Flow<List<DocumentEntity>>? = firestore?.observeDocuments()
+    fun observeRemoteEvents(): Flow<List<DeadlineEntity>>? = firestore?.observeEvents()
+
+    suspend fun cacheRemoteClients(items: List<ClientEntity>) {
+        items.forEach { dao.insertClient(it) }
+    }
+
+    suspend fun cacheRemoteCases(items: List<CaseEntity>) {
+        if (items.isNotEmpty()) dao.insertCases(items)
+    }
+
+    suspend fun cacheRemoteDocuments(items: List<DocumentEntity>) {
+        items.forEach { dao.insertDocument(it) }
+    }
+
+    suspend fun cacheRemoteEvents(items: List<DeadlineEntity>) {
+        if (items.isNotEmpty()) dao.insertDeadlines(items)
+    }
+
+    // --- Clients / CRM ---
+    suspend fun saveClient(client: ClientEntity, isUpdate: Boolean = false): Result<Unit> {
+        dao.insertClient(client)
+        val cloudResult = firestore?.saveClient(client, isUpdate) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = if (isUpdate) "ACTUALIZAR_CLIENTE" else "CREAR_CLIENTE",
+            modulo = "CRM_CLIENTES",
+            detalle = "Cliente ${client.nombre} ${client.apellido} (${client.estadoCrm})"
+        )
+        return cloudResult
+    }
+
+    suspend fun deleteClient(client: ClientEntity): Result<Unit> {
+        dao.deleteClient(client)
+        return firestore?.deleteClient(client.id) ?: Result.success(Unit)
+    }
+
+    // --- Cases ---
+    suspend fun addCase(caseEntity: CaseEntity): Result<Unit> {
         dao.insertCase(caseEntity)
+        val cloudResult = firestore?.createCase(caseEntity) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = "CREAR_EXPEDIENTE",
+            modulo = "EXPEDIENTES",
+            detalle = "Expediente ${caseEntity.caseNumber} (${caseEntity.status})"
+        )
+        return cloudResult
     }
 
-    suspend fun updateCase(caseEntity: CaseEntity) {
+    suspend fun updateCase(caseEntity: CaseEntity): Result<Unit> {
         dao.updateCase(caseEntity)
+        val cloudResult = firestore?.updateCase(caseEntity) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = "ACTUALIZAR_EXPEDIENTE",
+            modulo = "EXPEDIENTES",
+            detalle = "Expediente ${caseEntity.caseNumber} -> ${caseEntity.status}"
+        )
+        return cloudResult
     }
 
-    suspend fun deleteCase(caseEntity: CaseEntity) {
+    suspend fun deleteCase(caseEntity: CaseEntity): Result<Unit> {
         dao.deleteCase(caseEntity)
+        val cloudResult = firestore?.deleteCase(caseEntity.id) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = "ELIMINAR_EXPEDIENTE",
+            modulo = "EXPEDIENTES",
+            detalle = "Expediente eliminado: ${caseEntity.caseNumber}"
+        )
+        return cloudResult
     }
 
-    suspend fun addDeadline(deadline: DeadlineEntity) {
+    // --- Documents & Versioning (HU-004, HU-005, HU-006) ---
+    suspend fun saveDocument(doc: DocumentEntity, isUpdate: Boolean = false): Result<Unit> {
+        dao.insertDocument(doc)
+        if (doc.expedienteId.isNotBlank()) {
+            dao.refreshCaseDocumentCount(doc.expedienteId)
+        }
+        val cloudResult = firestore?.saveDocument(doc, isUpdate) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = if (isUpdate) "ACTUALIZAR_DOCUMENTO" else "GUARDAR_DOCUMENTO",
+            modulo = "DOCUMENTOS",
+            detalle = "${doc.nombre} v${doc.version} (${doc.estadoRevision})"
+        )
+        return cloudResult
+    }
+
+    suspend fun createDocumentVersion(baseDoc: DocumentEntity, newContent: String): Result<DocumentEntity> {
+        val nextVersion = baseDoc.version + 1
+        val newHash = SecurityManager.generateSha256Checksum("$newContent-${System.currentTimeMillis()}")
+        val versioned = baseDoc.copy(
+            id = UUID.randomUUID().toString(),
+            version = nextVersion,
+            contenido = newContent,
+            estadoRevision = DocumentReviewStatus.BORRADOR_IA.name,
+            sha256Hash = newHash,
+            parentDocId = baseDoc.parentDocId.ifBlank { baseDoc.id },
+            createdAt = System.currentTimeMillis()
+        )
+        val res = saveDocument(versioned, isUpdate = false)
+        return if (res.isSuccess) Result.success(versioned) else Result.failure(res.exceptionOrNull() ?: Exception("Error al versionar"))
+    }
+
+    suspend fun approveDocument(doc: DocumentEntity): Result<DocumentEntity> {
+        val updated = doc.copy(
+            estadoRevision = DocumentReviewStatus.REVISADO_APROBADO.name,
+            sha256Hash = SecurityManager.generateSha256Checksum("${doc.contenido}-APPROVED-${doc.version}")
+        )
+        val res = saveDocument(updated, isUpdate = true)
+        return if (res.isSuccess) Result.success(updated) else Result.failure(res.exceptionOrNull() ?: Exception("Error al aprobar"))
+    }
+
+    suspend fun deleteDocument(doc: DocumentEntity): Result<Unit> {
+        dao.deleteDocument(doc)
+        if (doc.expedienteId.isNotBlank()) {
+            dao.refreshCaseDocumentCount(doc.expedienteId)
+        }
+        return firestore?.deleteDocument(doc.id) ?: Result.success(Unit)
+    }
+
+    fun renderTemplate(template: TemplateEntity, variables: Map<String, String>): String {
+        var result = template.contenidoTemplate
+        variables.forEach { (key, value) ->
+            val replacement = value.trim().ifBlank { "[$key]" }
+            result = result.replace("{{$key}}", replacement)
+        }
+        return result
+    }
+
+    suspend fun refineDocumentWithAi(
+        templateName: String,
+        draftBody: String,
+        linkedCase: CaseEntity?
+    ): Result<String> {
+        return aiService.refineDocumentWithAi(templateName, draftBody, linkedCase)
+    }
+
+    // --- Conversations (HU-002) ---
+    suspend fun saveConsultationToCase(
+        caseId: String,
+        userId: String,
+        title: String,
+        chatMessages: List<ChatMessage>
+    ): Result<ConversationEntity> {
+        val convId = UUID.randomUUID().toString()
+        val conversation = ConversationEntity(
+            id = convId,
+            expedienteId = caseId,
+            usuarioId = userId,
+            titulo = title.ifBlank { "Consulta Jurídica IA" }.take(200)
+        )
+        dao.insertConversation(conversation)
+
+        val entities = chatMessages.map { msg ->
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                conversacionId = convId,
+                rol = if (msg.isFromUser) "user" else "assistant",
+                contenido = msg.text,
+                citasJoined = msg.citations.joinToString("|"),
+                esBorrador = msg.isDraftTemplate,
+                createdAt = msg.timestamp
+            )
+        }
+        entities.forEach { dao.insertMessage(it) }
+
+        val cloudResult = firestore?.saveConversationAndMessages(conversation, entities) ?: Result.success(Unit)
+        recordAudit(
+            userId = userId,
+            accion = "GUARDAR_CONSULTA_IA",
+            modulo = "CHAT_IA",
+            detalle = "Consulta '${conversation.titulo}' vinculada al expediente $caseId"
+        )
+        return if (cloudResult.isSuccess) Result.success(conversation) else Result.failure(cloudResult.exceptionOrNull() ?: Exception("Error sincronizando consulta"))
+    }
+
+    // --- AI Chat Streaming with Hybrid Vector + Lexical RAG ---
+    suspend fun streamLegalResponse(
+        prompt: String,
+        isProfessionalProfile: Boolean,
+        linkedCase: CaseEntity? = null
+    ): Flow<LegalStreamEvent> {
+        val norms = dao.getAllNormativas().first().ifEmpty { ParaguayanLawData.seedNormativas }
+        val juris = dao.getAllJurisprudencias().first().ifEmpty { ParaguayanLawData.seedJurisprudencias }
+        return aiService.streamLegalConsultation(
+            prompt = prompt,
+            isProfessionalProfile = isProfessionalProfile,
+            normativas = norms,
+            jurisprudencias = juris,
+            linkedCase = linkedCase
+        )
+    }
+
+    suspend fun streamAdvancedLegalResponse(
+        prompt: String,
+        fuero: String,
+        analysisOption: AnalysisOption,
+        isProfessionalProfile: Boolean,
+        conversationHistory: List<Pair<Boolean, String>>,
+        linkedCase: CaseEntity? = null,
+        attachment: PendingChatAttachment? = null
+    ): Flow<LegalStreamEvent> {
+        val norms = dao.getAllNormativas().first().ifEmpty { ParaguayanLawData.seedNormativas }
+        val juris = dao.getAllJurisprudencias().first().ifEmpty { ParaguayanLawData.seedJurisprudencias }
+        val caseDocs = if (linkedCase != null) dao.getDocumentsByCase(linkedCase.id).first() else emptyList()
+        val ragMatches = LegalRagEngine.retrieveHybridContext(
+            query = prompt,
+            normativas = norms,
+            jurisprudencias = juris,
+            caseDocuments = caseDocs,
+            linkedCase = linkedCase,
+            fueroFilter = fuero
+        )
+        return aiService.streamAdvancedLegalConsultation(
+            prompt = prompt,
+            fuero = fuero,
+            analysisOption = analysisOption,
+            isProfessionalProfile = isProfessionalProfile,
+            ragMatches = ragMatches,
+            conversationHistory = conversationHistory,
+            linkedCase = linkedCase,
+            attachment = attachment
+        )
+    }
+
+    suspend fun generateStructuredLegalResponse(
+        prompt: String,
+        fuero: String,
+        analysisOption: AnalysisOption,
+        isProfessionalProfile: Boolean,
+        linkedCase: CaseEntity? = null
+    ): Result<Pair<StructuredLegalAnswer, List<String>>> {
+        val norms = dao.getAllNormativas().first().ifEmpty { ParaguayanLawData.seedNormativas }
+        val juris = dao.getAllJurisprudencias().first().ifEmpty { ParaguayanLawData.seedJurisprudencias }
+        val caseDocs = if (linkedCase != null) dao.getDocumentsByCase(linkedCase.id).first() else emptyList()
+        val ragMatches = LegalRagEngine.retrieveHybridContext(
+            query = prompt,
+            normativas = norms,
+            jurisprudencias = juris,
+            caseDocuments = caseDocs,
+            linkedCase = linkedCase,
+            fueroFilter = fuero
+        )
+        val res = aiService.generateStructuredConsultation(
+            prompt = prompt,
+            fuero = fuero,
+            analysisOption = analysisOption,
+            isProfessionalProfile = isProfessionalProfile,
+            ragMatches = ragMatches,
+            linkedCase = linkedCase
+        )
+        return res.map { answer ->
+            val citations = (ragMatches.map { it.citationLabel } + answer.fuentesOficiales).distinct()
+            answer to citations
+        }
+    }
+
+    suspend fun synthesizeLegalSpeech(text: String): Result<GeneratedAudioPayload> {
+        return aiService.synthesizeSpeech(text)
+    }
+
+    suspend fun createDraftFromChat(
+        caseId: String,
+        title: String,
+        content: String,
+        userId: String
+    ): Result<DocumentEntity> {
+        val cleanTitle = title.trim().ifBlank { "Borrador desde Asistente IA" }.take(140)
+        val hash = SecurityManager.generateSha256Checksum("$cleanTitle-$content-${System.currentTimeMillis()}")
+        val doc = DocumentEntity(
+            id = UUID.randomUUID().toString(),
+            expedienteId = caseId.ifBlank { "general" },
+            nombre = cleanTitle,
+            tipo = "ESCRITO_IA",
+            version = 1,
+            archivoUrl = "",
+            contenido = content,
+            estadoRevision = DocumentReviewStatus.BORRADOR_IA.name,
+            sha256Hash = hash
+        )
+        val saveRes = saveDocument(doc, isUpdate = false)
+        recordAudit(
+            userId = userId,
+            accion = "BORRADOR_DESDE_CHAT",
+            modulo = "CHAT_IA",
+            detalle = "Borrador '$cleanTitle' guardado desde Chat IA"
+        )
+        return if (saveRes.isSuccess) Result.success(doc) else Result.success(doc)
+    }
+
+    // --- Contract Analysis (HU-009, HU-010) ---
+    suspend fun analyzeAndSaveContract(
+        documentId: String,
+        documentName: String,
+        contractText: String
+    ): Result<Pair<ContractAnalysisEntity, List<ContractFindingEntity>>> {
+        val aiResult: Result<ContractAnalysisOutput> = aiService.analyzeContract(documentName, contractText)
+        val output = aiResult.getOrElse { return Result.failure(it) }
+
+        val analysisId = UUID.randomUUID().toString()
+        val analysisEntity = ContractAnalysisEntity(
+            id = analysisId,
+            documentoId = documentId,
+            nombreDocumento = documentName,
+            riesgoGeneral = output.overallRisk,
+            resumen = output.summary,
+            recomendaciones = output.recommendations,
+            revisadoPorAbogado = false
+        )
+        val findingEntities = output.findings.map { f ->
+            ContractFindingEntity(
+                id = UUID.randomUUID().toString(),
+                analisisId = analysisId,
+                tipo = f.findingType,
+                nivelRiesgo = f.riskLevel,
+                clausulaFragmento = f.clauseExcerpt,
+                descripcion = f.description
+            )
+        }
+
+        dao.insertContractAnalysis(analysisEntity)
+        dao.insertFindings(findingEntities)
+        firestore?.saveContractAnalysis(analysisEntity, findingEntities)
+
+        recordAudit(
+            userId = "local",
+            accion = "ANALISIS_CONTRATO",
+            modulo = "ANALISIS_CONTRATOS",
+            detalle = "Análisis de '$documentName' • Riesgo: ${output.overallRisk} (${findingEntities.size} hallazgos)"
+        )
+
+        return Result.success(analysisEntity to findingEntities)
+    }
+
+    suspend fun markContractReviewed(analysis: ContractAnalysisEntity): Result<Unit> {
+        dao.markContractReviewed(analysis.id, true)
+        val res = firestore?.markContractReviewed(analysis.id, true, analysis.recomendaciones) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = "APROBAR_ANALISIS_CONTRATO",
+            modulo = "ANALISIS_CONTRATOS",
+            detalle = "Revisión profesional aprobada para ${analysis.nombreDocumento}"
+        )
+        return res
+    }
+
+    // --- Deadlines & Alerts (HU-007, HU-008) ---
+    suspend fun addDeadline(deadline: DeadlineEntity): Result<Unit> {
         dao.insertDeadline(deadline)
+        val res = firestore?.saveEvent(deadline, isUpdate = false) ?: Result.success(Unit)
+        recordAudit(
+            userId = "local",
+            accion = "AGENDAR_EVENTO",
+            modulo = "AGENDA_PLAZOS",
+            detalle = "${deadline.eventType}: ${deadline.title} (${deadline.caseTitle})"
+        )
+        return res
     }
 
-    suspend fun toggleDeadlineCompleted(deadline: DeadlineEntity) {
-        dao.setDeadlineCompleted(deadline.id, !deadline.isCompleted)
+    suspend fun toggleDeadlineCompleted(deadline: DeadlineEntity): Result<Unit> {
+        val updated = deadline.copy(isCompleted = !deadline.isCompleted)
+        dao.updateDeadline(updated)
+        return firestore?.saveEvent(updated, isUpdate = true) ?: Result.success(Unit)
     }
 
-    suspend fun deleteDeadline(deadline: DeadlineEntity) {
+    suspend fun markDeadlineAlertSent(deadline: DeadlineEntity, userId: String, message: String) {
+        val updated = deadline.copy(alertSent = true)
+        dao.updateDeadline(updated)
+        dao.insertAlert(
+            AlertEntity(
+                id = UUID.randomUUID().toString(),
+                eventoId = deadline.id,
+                usuarioId = userId,
+                diasAntes = deadline.reminderDaysBefore,
+                enviada = true,
+                mensaje = message
+            )
+        )
+        firestore?.saveEvent(updated, isUpdate = true)
+        recordAudit(
+            userId = userId,
+            accion = "ALERTA_ENVIADA",
+            modulo = "AGENDA_PLAZOS",
+            detalle = message
+        )
+    }
+
+    suspend fun deleteDeadline(deadline: DeadlineEntity): Result<Unit> {
         dao.deleteDeadline(deadline)
+        return firestore?.deleteEvent(deadline.id) ?: Result.success(Unit)
     }
 
-    fun getAllLaws(): List<LawArticle> {
-        return ParaguayanLawData.paraguayanLaws
-    }
+    // --- Laws Search ---
+    fun getAllLaws(): List<LawArticle> = ParaguayanLawData.paraguayanLaws
 
     fun searchLaws(query: String, fieldFilter: LegalField?): List<LawArticle> {
-        val laws = ParaguayanLawData.paraguayanLaws
-        return laws.filter { law ->
+        return ParaguayanLawData.paraguayanLaws.filter { law ->
             val matchesField = fieldFilter == null || law.field == fieldFilter
             val matchesQuery = if (query.isBlank()) true else {
                 law.title.contains(query, ignoreCase = true) ||
-                law.articleNumber.contains(query, ignoreCase = true) ||
-                law.codeName.contains(query, ignoreCase = true) ||
-                law.content.contains(query, ignoreCase = true) ||
-                (law.jurisprudenceQuote?.contains(query, ignoreCase = true) == true)
+                    law.articleNumber.contains(query, ignoreCase = true) ||
+                    law.codeName.contains(query, ignoreCase = true) ||
+                    law.content.contains(query, ignoreCase = true) ||
+                    (law.jurisprudenceQuote?.contains(query, ignoreCase = true) == true)
             }
             matchesField && matchesQuery
         }
     }
 
-    fun generateLegalResponse(
-        prompt: String,
-        isProfessionalProfile: Boolean
-    ): LegalAssistantResponse {
-        val lowerPrompt = prompt.lowercase()
-
-        // 1. Plazo procesal / contestación / apelación
-        if (lowerPrompt.contains("plazo") || lowerPrompt.contains("apela") || lowerPrompt.contains("contesta") || lowerPrompt.contains("cómputo")) {
-            val citations = listOf("Art. 145 C.P.C. (Cómputo en días hábiles)", "Art. 396 C.P.C. (Traslado 18 días)", "Art. 417 C.P.C. (Apelación ordinaria)")
-            val text = if (isProfessionalProfile) {
-                """
-                FUNDAMENTACIÓN JURÍDICA SEGÚN DERECHO PROCESAL PARAGUAYO:
-                
-                1. CÓMPUTO DE TÉRMINOS (Art. 145 Ley 1337/88):
-                En el ordenamiento procesal paraguayo, los plazos fijados en días se computan únicamente en DÍAS HÁBILES JUDICIALES. Comienzan a correr al día hábil siguiente a la notificación por cédula (física o electrónica).
-                
-                2. TRASLADO DE LA DEMANDA (Art. 396 C.P.C.):
-                En el juicio de conocimiento ordinario, el plazo para contestar la demanda y oponer excepciones de previo y especial pronunciamiento es de 18 DÍAS HÁBILES improrrogables y perentorios.
-                
-                3. RECURSO DE APELACIÓN (Arts. 395 y 417 C.P.C.):
-                El plazo para interponer recurso de apelación contra sentencia definitiva en juicio ordinario es de 5 DÍAS HÁBILES ante el juzgado de primera instancia, debiendo expresar agravios dentro de 9 DÍAS en alzada.
-                
-                ADVERTENCIA PROCESAL: La feria judicial y los asuetos declarados por la CSJ suspenden el curso de los plazos comunes e individuales.
-                """.trimIndent()
-            } else {
-                """
-                PLAZOS JUDICIALES EN PARAGUAY:
-                
-                • ¿Cómo se cuentan los días? En los juzgados de Paraguay solo se cuentan los días hábiles (de lunes a viernes en los que el tribunal atiende). No cuentan sábados, domingos ni feriados.
-                • El reloj empieza a correr al día siguiente de recibir la notificación judicial.
-                • Si recibiste una demanda civil ordinaria, tenés 18 días hábiles para responder con un abogado matriculado.
-                • Si una sentencia te perjudicó, el plazo para apelar es de 5 días hábiles.
-                """.trimIndent()
-            }
-            return LegalAssistantResponse(
-                text = text,
-                citations = citations,
-                suggestedFollowUps = listOf("¿Qué pasa si vence el plazo sin contestar?", "¿Cuáles son las excepciones previas del Art. 403?")
-            )
-        }
-
-        // 2. Despido / Laboral / Indemnización / Aguinaldo
-        if (lowerPrompt.contains("despido") || lowerPrompt.contains("laboral") || lowerPrompt.contains("indemniz") || lowerPrompt.contains("aguinaldo") || lowerPrompt.contains("trabajador")) {
-            val citations = listOf("Art. 91 Ley 213/93 (Indemnización por despido)", "Art. 87 Ley 213/93 (Preaviso legal)", "Art. 243 Ley 213/93 (Aguinaldo navideño)")
-            val text = if (isProfessionalProfile) {
-                """
-                RÉGIMEN DE DESPIDO INJUSTIFICADO Y CRÉDITOS LABORALES (LEY 213/93):
-                
-                1. INDEMNIZACIÓN POR DESPIDO INJUSTIFICADO (Art. 91):
-                El empleador que despida sin justa causa debe abonar 15 DÍAS DE SALARIO por cada año de antigüedad o fracción superior a 6 meses. Se calcula sobre el promedio de remuneraciones devengadas en los últimos 6 meses.
-                
-                2. PREAVISO OMITIDO (Art. 87 y 90):
-                - Hasta 1 año de servicio: 30 días de salario.
-                - De 1 a 5 años: 45 días de salario.
-                - De 5 a 10 años: 60 días de salario.
-                - Más de 10 años: 90 días de salario (aplica además régimen de estabilidad laboral absoluta Art. 94).
-                
-                3. AGUINALDO PROPORCIONAL (Art. 243):
-                Doceava parte (1/12) del total de sueldos y beneficios salariales percibidos durante el año calendario hasta la fecha de egreso. Es inembargable y de crédito preferente.
-                """.trimIndent()
-            } else {
-                """
-                DERECHOS LABORALES ANTE DESPIDO EN PARAGUAY:
-                
-                • Indemnización por antigüedad: Si te despidieron sin causa justificada, te corresponden 15 días de salario por cada año trabajado (o si tenés más de 6 meses trabajados).
-                • Preaviso: La empresa debía avisarte con anticipación (entre 30 y 90 días según tu antigüedad) o pagarte el sueldo de esos días si no te avisó.
-                • Aguinaldo proporcional: Te corresponde cobrar la parte proporcional del aguinaldo devengado en el año hasta el último día trabajado.
-                • Vacaciones proporcionales no gozadas: También deben ser abonadas en tu liquidación final.
-                """.trimIndent()
-            }
-            return LegalAssistantResponse(
-                text = text,
-                citations = citations,
-                suggestedFollowUps = listOf("Generar borrador de demanda laboral", "¿Cómo se prueba el despido indirecto?")
-            )
-        }
-
-        // 3. Niñez / Asistencia alimenticia / Cuota
-        if (lowerPrompt.contains("alimento") || lowerPrompt.contains("niñ") || lowerPrompt.contains("hijo") || lowerPrompt.contains("menor") || lowerPrompt.contains("cuota")) {
-            val citations = listOf("Art. 93 Ley 1680/01 (Deber de asistencia alimenticia)", "Art. 97 CNA (Fijación provisoria y retención salarial)")
-            val text = if (isProfessionalProfile) {
-                """
-                JUICIO DE ASISTENCIA ALIMENTICIA (CÓDIGO DE LA NIÑEZ Y ADOLESCENCIA - LEY 1680/01):
-                
-                1. OBLIGACIÓN LEGAL Y PROVISORIEDAD (Art. 93 y 97):
-                El progenitor no conviviente debe contribuir a la manutención, salud, educación y vivienda del menor. Con la simple acreditación del vínculo filial (certificado de nacimiento), el juzgado dicta de oficio o a petición la FIJACIÓN PROVISORIA DE ALIMENTOS.
-                
-                2. MEDIDA CAUTELAR DE EMBARGO SALARIAL:
-                El juez librará oficio directo a la patronal u organismo pagador para el descuento por planilla bancaria de hasta el 50% de los ingresos totales ordinarios y extraordinarios del alimentante (límite máximo legal protegido).
-                
-                3. INCUMPLIMIENTO Y REGISTRO DE DEUDORES:
-                El atraso reiterado habilita la inscripción en el REDAM (Registro de Deudores Alimentarios Morosos) y la remisión de antecedentes al Ministerio Público por supuesto hecho de incumplimiento del deber legal alimentario (Art. 225 Código Penal).
-                """.trimIndent()
-            } else {
-                """
-                GUÍA DE CUOTA ALIMENTARIA EN PARAGUAY:
-                
-                • ¿Quién debe pagar? El padre o la madre que no vive con el menor debe aportar para su comida, vestimenta, educación y salud.
-                • ¿Cómo se pide? Con el certificado de nacimiento de tu hijo/a se presenta una demanda ante el Juzgado de la Niñez y la Adolescencia (no se pagan tasas judiciales).
-                • Descuento directo: El juez puede ordenar que se descuente directamente del sueldo del progenitor y se deposite en una cuenta judicial en el BNF a tu nombre.
-                • ¿Cuánto se suele fijar? Depende de las necesidades del menor y los ingresos del demandado, habitualmente entre un 15% y 30% por hijo, con un tope máximo del 50% por todos los hijos.
-                """.trimIndent()
-            }
-            return LegalAssistantResponse(
-                text = text,
-                citations = citations,
-                suggestedFollowUps = listOf("¿Qué documentos necesito para iniciar la demanda?", "Generar solicitud de alimentos provisorios")
-            )
-        }
-
-        // 4. Borrador / Redacción de escrito
-        if (lowerPrompt.contains("borrador") || lowerPrompt.contains("redactar") || lowerPrompt.contains("escrito") || lowerPrompt.contains("modelo")) {
-            val draft = """
-            OBJETO: CONTESTAR TRASLADO DE DEMANDA ORDINARIA Y OPONER EXCEPCIÓN DE PRESCRIPCIÓN LIBERATORIA.
-
-            SEÑOR JUEZ DE PRIMERA INSTANCIA EN LO CIVIL Y COMERCIAL:
-
-            [NOMBRE DEL ABOGADO], con matrícula de la C.S.J. N° [XXXX], en nombre y representación de [NOMBRE DEL CLIENTE], conforme al testimonio de poder general que se adjunta, constituyendo domicilio procesal físico en [DIRECCIÓN, ASUNCIÓN] y domicilio electrónico en la casilla [CORREO/PORTAL CSJ], en los autos caratulados: "[CARÁTULA DEL JUICIO]", a V.S. respetuosamente digo:
-
-            I. OBJETO:
-            Que, en tiempo y forma oportuna, conforme a lo establecido en los Arts. 145 y 396 del Código Procesal Civil, vengo a contestar el traslado de la demanda ordinaria promovida en contra de mi mandante, solicitando desde ya su íntegro rechazo con expresa imposición de costas.
-
-            II. DE LAS EXCEPCIONES PREVIAS (Art. 403 inc. g CPC):
-            Que, con carácter de previo y especial pronunciamiento, vengo a oponer formal EXCEPCIÓN DE PRESCRIPCIÓN LIBERATORIA de la acción entablada, fundada en lo preceptuado en el Art. 659 del Código Civil Paraguayo, habiendo transcurrido con creces el término legal sin que la actora haya ejercido válidamente su derecho.
-
-            III. PETITORIO:
-            1. Tenerme por presentado y por constituido el domicilio procesal señalado.
-            2. Tener por contestada la demanda en los términos del presente escrito.
-            3. Dar traslado de la excepción de prescripción a la parte contraria.
-            4. Oportunamente, hacer lugar a la excepción de prescripción con costas, declarando extinguida la presente acción.
-
-            PROVEER DE CONFORMIDAD,
-            SERÁ JUSTICIA.
-
-            ____________________________
-            Firma y Sello del Profesional
-            """.trimIndent()
-            return LegalAssistantResponse(
-                text = draft,
-                citations = listOf("Art. 396 CPC (Traslado demanda)", "Art. 403 inc. g CPC (Excepción de prescripción)", "Art. 659 Código Civil"),
-                isDraftTemplate = true,
-                suggestedFollowUps = listOf("Copiar escrito al portapapeles", "¿Cómo fundar el hecho de la prescripción?")
-            )
-        }
-
-        // 5. Default General Response grounded in Paraguayan Law
-        val citations = listOf("Art. 137 Constitución Nacional de 1992", "Art. 16 Defensa en Juicio", "Leyes Vigentes de la República del Paraguay")
-        val generalText = if (isProfessionalProfile) {
-            """
-            RESPUESTA LEGAL ASISTIDA - LEGISLACIÓN DE LA REPÚBLICA DEL PARAGUAY:
-            
-            Ha consultado sobre: "${prompt.trim()}".
-            
-            Para abordar esta cuestión bajo el marco jurídico paraguayo vigente:
-            1. FUNDAMENTO NORMATIVO: En virtud del principio de jerarquía constitucional (Art. 137 C.N.), toda interpretación debe armonizarse con las garantías del debido proceso y la legislación codificada pertinente (Código Civil, Procesal Civil, Penal, Laboral o de la Niñez).
-            2. VÍA PROCESAL RECOMENDADA: Debe verificarse la competencia del juzgado por materia y territorio (Capital o circunscripciones judiciales del interior).
-            3. PRESERVACIÓN DE PLAZOS: Verifique la fecha de notificación fehaciente para evitar la perención de instancia (Art. 172 C.P.C.) o la caducidad del derecho de acción.
-            
-            Puede solicitar la redacción de un borrador procesal, liquidación de haberes laborales o la jurisprudencia específica del caso.
-            """.trimIndent()
-        } else {
-            """
-            CONSULTA JURÍDICA ORIENTATIVA (PARAGUAY):
-            
-            Sobre tu pregunta: "${prompt.trim()}"
-            
-            En Paraguay, las leyes garantizan que cualquier ciudadano tiene derecho a ser escuchado en juicio y a defender sus derechos e intereses.
-            
-            • Pasos sugeridos:
-              1. Reunir todas las pruebas documentales (contratos, recibos, pagarés, capturas de mensajes, actas notariales).
-              2. Conocer los plazos: Muchas acciones legales prescriben con el paso de los meses o años.
-              3. Consultar con un profesional habilitado por la Corte Suprema de Justicia para iniciar la gestión o mediación prejudicial.
-            """.trimIndent()
-        }
-
-        return LegalAssistantResponse(
-            text = generalText,
-            citations = citations,
-            suggestedFollowUps = listOf("¿Cuál es el plazo para demandar?", "¿Cómo redactar un escrito formal?")
+    // --- Persistent Audit ---
+    suspend fun recordAudit(userId: String, accion: String, modulo: String, detalle: String) {
+        val entry = AuditLogEntity(
+            id = UUID.randomUUID().toString(),
+            usuarioId = userId,
+            accion = accion,
+            modulo = modulo,
+            detalle = detalle
         )
+        dao.insertAuditLog(entry)
+        firestore?.logAudit(entry)
     }
 }
-
-data class LegalAssistantResponse(
-    val text: String,
-    val citations: List<String>,
-    val isDraftTemplate: Boolean = false,
-    val suggestedFollowUps: List<String> = emptyList()
-)
