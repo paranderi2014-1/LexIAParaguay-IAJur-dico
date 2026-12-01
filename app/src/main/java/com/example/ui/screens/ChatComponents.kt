@@ -75,6 +75,10 @@ import com.example.data.local.ConversationEntity
 import com.example.data.local.MessageEntity
 import com.example.data.model.ChatMessage
 import com.example.data.model.TtsPlaybackState
+import com.example.ui.theme.Gold
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.Navy900
+import com.example.ui.theme.WarmWhite
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,13 +116,13 @@ fun ChatMessageItem(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(if (message.isError) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary),
+                    .background(if (message.isError) Color(0xFFEF4444) else Navy900),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Gavel,
                     contentDescription = "LexiaPy Asistente",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = GoldLight,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -133,13 +137,15 @@ fun ChatMessageItem(
                 colors = CardDefaults.cardColors(
                     containerColor = when {
                         message.isError -> Color(0xFFEF4444).copy(alpha = 0.12f)
-                        isUser -> MaterialTheme.colorScheme.primary
+                        isUser -> Navy900
                         else -> MaterialTheme.colorScheme.surface
                     }
                 ),
-                border = if (!isUser && !message.isError) {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                } else null,
+                border = when {
+                    message.isError -> null
+                    isUser -> BorderStroke(1.dp, Gold.copy(alpha = 0.28f))
+                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                },
                 shape = RoundedCornerShape(
                     topStart = 18.dp,
                     topEnd = 18.dp,
@@ -170,7 +176,7 @@ fun ChatMessageItem(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
                             color = if (isUser) {
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                                WarmWhite.copy(alpha = 0.78f)
                             } else {
                                 MaterialTheme.colorScheme.primary
                             }
@@ -181,7 +187,7 @@ fun ChatMessageItem(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (isUser) {
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                                WarmWhite.copy(alpha = 0.78f)
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -194,7 +200,7 @@ fun ChatMessageItem(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isUser) {
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
+                                WarmWhite.copy(alpha = 0.16f)
                             } else {
                                 MaterialTheme.colorScheme.primaryContainer
                             }
@@ -203,7 +209,7 @@ fun ChatMessageItem(
                                 text = "Adjunto: ${message.attachmentName}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = if (isUser) WarmWhite else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -286,8 +292,8 @@ fun ChatMessageItem(
                             fontSize = if (message.isDraftTemplate) 12.sp else 14.sp,
                             fontFamily = if (message.isDraftTemplate) FontFamily.Monospace else FontFamily.Default,
                             color = when {
-                                message.isError -> Color(0xFFB91C1C)
-                                isUser -> MaterialTheme.colorScheme.onPrimary
+                                message.isError -> MaterialTheme.colorScheme.error
+                                isUser -> WarmWhite
                                 else -> MaterialTheme.colorScheme.onSurface
                             },
                             lineHeight = if (message.isDraftTemplate) 18.sp else 20.sp

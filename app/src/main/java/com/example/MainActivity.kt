@@ -8,9 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -22,15 +20,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.security.NotificationHelper
 import com.example.data.security.configureAppCheck
-import com.example.ui.components.LexiaBottomNavigationBar
-import com.example.ui.components.LexiaTopBar
+import com.example.ui.components.LexiaAppShell
 import com.example.ui.components.SecurityDialog
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AuthScreen
@@ -134,34 +133,31 @@ fun LexiaMainApp(
         viewModel.navigateTo(ScreenDestination.CHAT)
     }
 
-    Scaffold(
-        topBar = {
-            LexiaTopBar(
-                currentScreen = currentScreen,
-                userProfile = userProfile,
-                isDarkTheme = isDarkTheme,
-                isVaultUnlocked = isVaultUnlocked,
-                onToggleProfile = { viewModel.toggleUserProfile() },
-                onToggleDarkTheme = { viewModel.toggleDarkTheme() },
-                onOpenSecurity = { viewModel.openSecurityDialog() }
-            )
-        },
-        bottomBar = {
-            LexiaBottomNavigationBar(
-                currentScreen = currentScreen,
-                onNavigate = { viewModel.navigateTo(it) },
-                modifier = Modifier.navigationBarsPadding()
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        modifier = Modifier.fillMaxSize()
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+    var globalSearchQuery by remember { mutableStateOf("") }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LexiaAppShell(
+            currentScreen = currentScreen,
+            userProfile = userProfile,
+            isDarkTheme = isDarkTheme,
+            isVaultUnlocked = isVaultUnlocked,
+            alertsCount = alerts.size,
+            searchValue = globalSearchQuery,
+            onSearchValueChange = { globalSearchQuery = it },
+            onSearchSubmit = { query ->
+                if (query.isNotBlank()) {
+                    viewModel.onLawSearchQueryChanged(query)
+                    viewModel.navigateTo(ScreenDestination.LAWS)
+                }
+            },
+            onNavigate = { viewModel.navigateTo(it) },
+            onToggleProfile = { viewModel.toggleUserProfile() },
+            onToggleDarkTheme = { viewModel.toggleDarkTheme() },
+            onOpenSecurity = { viewModel.openSecurityDialog() },
+            onOpenNotifications = { viewModel.navigateTo(ScreenDestination.CALENDAR) }
         ) {
-            when (currentScreen) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (currentScreen) {
                 ScreenDestination.CHAT -> {
                     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
                     val isGenerating by viewModel.isChatGenerating.collectAsStateWithLifecycle()
@@ -352,7 +348,14 @@ fun LexiaMainApp(
                     )
                 }
             }
+            }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
     }
 
     if (showSecurityDialog) {

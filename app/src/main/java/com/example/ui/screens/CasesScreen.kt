@@ -6,7 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,9 +76,19 @@ import com.example.data.local.ContractFindingEntity
 import com.example.data.local.ConversationEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.TemplateEntity
+import com.example.R
 import com.example.data.model.CaseStatus
 import com.example.data.model.DocumentReviewStatus
 import com.example.data.model.LegalField
+import com.example.ui.components.LexiaCard
+import com.example.ui.components.LexiaGhostButton
+import com.example.ui.components.LexiaGoldButton
+import com.example.ui.components.LexiaHeroBanner
+import com.example.ui.components.lexiaFilterChipColors
+import com.example.ui.components.lexiaHeroHeight
+import com.example.ui.components.lexiaTextFieldColors
+import com.example.ui.theme.GoldDeep
+import com.example.ui.theme.StatusResolved
 
 @Composable
 fun CasesScreen(
@@ -153,83 +165,89 @@ fun CasesScreen(
         matchesStatus && matchesQuery
     }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onOpenNewCaseDialog,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("add_case_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Nuevo Expediente")
-            }
-        },
-        modifier = modifier
-    ) { innerPadding ->
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp
+        val heroHeight = lexiaHeroHeight(maxHeight, wide)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Header Search & Filters
-            Surface(
-                tonalElevation = 2.dp,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchChanged,
-                        placeholder = { Text("Buscar expediente por carátula, parte, N°...") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
-                                IconButton(onClick = { onSearchChanged("") }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Limpiar")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("case_search_input")
+            LexiaHeroBanner(
+                imageRes = R.drawable.photo_recepcion,
+                title = "Expedientes",
+                eyebrow = "Visor de Expedientes",
+                subtitle = "${filteredCases.size} causas · ${clients.size} clientes CRM",
+                height = heroHeight,
+                actions = {
+                    LexiaGoldButton(
+                        text = "Nuevo Expediente",
+                        icon = Icons.Default.Add,
+                        onClick = onOpenNewCaseDialog,
+                        modifier = Modifier.testTag("add_case_fab")
                     )
+                    LexiaGhostButton(
+                        text = "Clientes/CRM (${clients.size})",
+                        icon = Icons.Default.Person,
+                        onClick = { showClientsDialog = true },
+                        modifier = Modifier.testTag("crm_clients_button")
+                    )
+                }
+            )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-                    // Status filter chips
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+            // Header Search & Filters
+            LexiaCard(contentPadding = PaddingValues(12.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChanged,
+                    placeholder = { Text("Buscar expediente por carátula, parte, N°...", fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null, tint = GoldDeep)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChanged("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = lexiaTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("case_search_input")
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Status filter chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = statusFilter == null,
+                        onClick = { onStatusFilterSelected(null) },
+                        label = { Text("Todos (${cases.size})") },
+                        colors = lexiaFilterChipColors()
+                    )
+                    CaseStatus.entries.forEach { status ->
+                        val count = cases.count { it.status == status.name }
                         FilterChip(
-                            selected = statusFilter == null,
-                            onClick = { onStatusFilterSelected(null) },
-                            label = { Text("Todos (${cases.size})") },
+                            selected = statusFilter == status,
+                            onClick = { onStatusFilterSelected(if (statusFilter == status) null else status) },
+                            label = { Text("${status.label} ($count)") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                selectedContainerColor = Color(status.colorHex),
+                                selectedLabelColor = Color.White
                             )
                         )
-                        CaseStatus.entries.forEach { status ->
-                            val count = cases.count { it.status == status.name }
-                            FilterChip(
-                                selected = statusFilter == status,
-                                onClick = { onStatusFilterSelected(if (statusFilter == status) null else status) },
-                                label = { Text("${status.label} ($count)") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(status.colorHex),
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
                     }
                 }
             }
@@ -242,71 +260,50 @@ fun CasesScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${filteredCases.size} causas",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilterChip(
-                        selected = false,
-                        onClick = { showClientsDialog = true },
-                        label = { Text("Clientes/CRM (${clients.size})", fontSize = 11.sp) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp))
-                        },
-                        modifier = Modifier.testTag("crm_clients_button")
-                    )
-                }
+                Text(
+                    text = "${filteredCases.size} causas",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Shield,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = Color(0xFF10B981)
+                        tint = StatusResolved
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "SHA-256 E2EE",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981)
+                        color = StatusResolved
                     )
                 }
             }
 
             if (filteredCases.isEmpty()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Sin expedientes registrados",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = "Cree un cliente en 'Clientes/CRM' y presione '+' para abrir su primer expediente real con documentos, plantillas, consultas IA y plazos.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                LexiaCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Sin expedientes registrados",
+                        fontFamily = MaterialTheme.typography.headlineSmall.fontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 19.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Cree un cliente en 'Clientes/CRM' y presione '+' para abrir su primer expediente real con documentos, plantillas, consultas IA y plazos.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .weight(1f)
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredCases, key = { it.id }) { caseItem ->
@@ -315,7 +312,7 @@ fun CasesScreen(
                             onClick = { onSelectCase(caseItem) }
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(72.dp)) }
+                    item { Spacer(modifier = Modifier.height(8.dp)) }
                 }
             }
         }
@@ -378,14 +375,10 @@ fun CaseCard(
 ) {
     val statusEnum = runCatching { CaseStatus.valueOf(caseEntity.status) }.getOrDefault(CaseStatus.ABIERTO)
 
-    Card(
+    LexiaCard(
+        modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(14.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(0.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
