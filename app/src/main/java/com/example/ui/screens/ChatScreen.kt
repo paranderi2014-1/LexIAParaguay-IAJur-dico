@@ -12,7 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +106,14 @@ import com.example.data.model.LegalField
 import com.example.data.model.PendingChatAttachment
 import com.example.data.model.TtsPlaybackState
 import com.example.data.model.UserProfile
+import com.example.ui.theme.Gold
+import com.example.ui.theme.GoldInk
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.LexiaSerif
+import com.example.ui.theme.Navy800
+import com.example.ui.theme.Navy900
+import com.example.ui.theme.NavyLine
+import com.example.ui.theme.WarmWhite
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -316,13 +327,15 @@ fun ChatScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .imePadding()
         ) {
-            // Top bar inside full-bleed chat: Left hamburger menu icon, Center subtle context, Right temporary chat icon
+            // Encabezado institucional del asistente
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(Navy800, Navy900)))
+                    .border(1.dp, NavyLine, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = {
@@ -330,67 +343,76 @@ fun ChatScreen(
                         scope.launch { drawerState.open() }
                     },
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .testTag("chat_drawer_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = "Menú de consultas",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = GoldLight
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    if (isTemporaryChat) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "Chat temporal",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else if (linkedCase != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = linkedCase.caseNumber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else if (selectedAnalysisOption != AnalysisOption.WEB_SEARCH || selectedFuero != "General" || isStructuredMode) {
-                        val badge = buildString {
-                            append(selectedAnalysisOption.label)
-                            if (selectedFuero != "General") append(" · $selectedFuero")
-                            if (isStructuredMode) append(" · Dictamen")
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = badge,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Asistente IA",
+                        fontFamily = LexiaSerif,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = WarmWhite,
+                        maxLines = 1
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isTemporaryChat) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Gold.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "Chat temporal",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GoldLight,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else if (linkedCase != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Gold.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = linkedCase.caseNumber,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GoldLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else if (selectedAnalysisOption != AnalysisOption.WEB_SEARCH || selectedFuero != "General" || isStructuredMode) {
+                            val badge = buildString {
+                                append(selectedAnalysisOption.label)
+                                if (selectedFuero != "General") append(" · $selectedFuero")
+                                if (isStructuredMode) append(" · Dictamen")
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.08f)
+                            ) {
+                                Text(
+                                    text = badge,
+                                    fontSize = 10.5.sp,
+                                    color = WarmWhite.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -404,13 +426,13 @@ fun ChatScreen(
                         )
                     },
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .testTag("chat_temp_toggle_button")
                 ) {
                     Icon(
                         imageVector = if (isTemporaryChat) Icons.Default.TimerOff else Icons.Default.HistoryToggleOff,
                         contentDescription = "Alternar chat temporal",
-                        tint = if (isTemporaryChat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (isTemporaryChat) GoldLight else WarmWhite.copy(alpha = 0.7f)
                     )
                 }
             }
@@ -493,8 +515,9 @@ fun ChatScreen(
 
             // Fixed bottom input dock
             Surface(
-                tonalElevation = 6.dp,
                 color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -586,22 +609,21 @@ fun ChatScreen(
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (canSend) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
+                                    if (canSend) Gold else MaterialTheme.colorScheme.surfaceVariant
                                 )
                                 .testTag("chat_send_button")
                         ) {
                             if (isGenerating) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = GoldInk,
                                     strokeWidth = 2.dp
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "Enviar consulta",
-                                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = if (canSend) GoldInk else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -829,13 +851,13 @@ fun ChatScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF111318))
+                                .background(Navy900)
                                 .testTag("chat_mic_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Dictado por voz",
-                                tint = Color.White,
+                                tint = GoldLight,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

@@ -7,7 +7,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,24 +26,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,17 +51,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.AlertEntity
 import com.example.data.local.CaseEntity
 import com.example.data.local.DeadlineEntity
 import com.example.data.model.JudicialEventType
 import com.example.data.security.NotificationHelper
+import com.example.ui.components.LexiaCard
+import com.example.ui.components.LexiaGhostButton
+import com.example.ui.components.LexiaGoldButton
+import com.example.ui.components.LexiaHeroBanner
+import com.example.ui.components.lexiaFilterChipColors
+import com.example.ui.components.lexiaHeroHeight
+import com.example.ui.theme.GoldDeep
+import com.example.ui.theme.StatusResolved
+import com.example.ui.theme.StatusUrgent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -109,104 +117,89 @@ fun CalendarScreen(
     val completedDeadlines = deadlines.filter { it.isCompleted }
     val urgentDeadlines = pendingDeadlines.filter { it.businessDaysRemaining <= 3 }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onOpenNewDeadlineDialog,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("add_deadline_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Agendar Plazo")
-            }
-        },
-        modifier = modifier
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            // Header Banner
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp
+        val heroHeight = lexiaHeroHeight(maxHeight, wide)
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            LexiaHeroBanner(
+                imageRes = R.drawable.photo_sala_juntas,
+                title = "Agenda de Plazos y Audiencias",
+                eyebrow = "Plazos Procesales",
+                height = heroHeight,
+                actions = {
+                    LexiaGoldButton(
+                        text = "Agendar Plazo",
+                        icon = Icons.Default.Add,
+                        onClick = onOpenNewDeadlineDialog,
+                        modifier = Modifier.testTag("add_deadline_fab")
+                    )
+                    LexiaGhostButton(
+                        text = if (hasNotifPermission) "Alertar (${alerts.size})" else "Activar Avisos",
+                        icon = Icons.Default.NotificationsActive,
+                        onClick = {
+                            if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onDispatchPendingAlerts()
+                            }
+                        },
+                        modifier = Modifier.testTag("dispatch_alerts_button")
+                    )
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             Surface(
-                tonalElevation = 2.dp,
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.CalendarToday,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Agenda de Plazos y Audiencias",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    onDispatchPendingAlerts()
-                                }
-                            },
-                            modifier = Modifier.testTag("dispatch_alerts_button")
-                        ) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (hasNotifPermission) "Alertar (${alerts.size})" else "Activar Avisos", fontSize = 11.sp)
-                        }
-                    }
-
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = GoldDeep,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Registro manual vinculado al expediente (Art. 145 C.P.C.). Nota: El cómputo final de plazos procesales y feriados judiciales requiere validación profesional.",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                        lineHeight = 16.sp
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             if (urgentDeadlines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    color = Color(0xFFEF4444).copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = Color(0xFFEF4444),
-                            modifier = Modifier.size(24.dp)
+                            tint = StatusUrgent,
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = "¡Alerta de Términos Críticos!",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = Color(0xFFEF4444)
+                                fontSize = 12.5.sp,
+                                color = StatusUrgent
                             )
                             Text(
                                 text = "Tiene ${urgentDeadlines.size} evento(s) con vencimiento en 3 días hábiles o menos.",
@@ -218,34 +211,31 @@ fun CalendarScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 item {
                     Text(
                         text = "Eventos y Plazos Activos (${pendingDeadlines.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp)
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontSize = 17.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                     )
                 }
 
                 if (pendingDeadlines.isEmpty()) {
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        LexiaCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "No hay audiencias ni plazos agendados. Pulse '+' para registrar un evento vinculado a su expediente.",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(14.dp)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -263,10 +253,10 @@ fun CalendarScreen(
                     item {
                         Text(
                             text = "Plazos Cumplidos (${completedDeadlines.size})",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontSize = 17.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 16.dp)
+                            modifier = Modifier.padding(top = 10.dp)
                         )
                     }
 
@@ -279,7 +269,7 @@ fun CalendarScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(72.dp)) }
+                item { Spacer(modifier = Modifier.height(6.dp)) }
             }
         }
     }
@@ -303,23 +293,20 @@ fun DeadlineCard(
     val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(deadline.dueDateMillis))
     val typeEnum = runCatching { JudicialEventType.valueOf(deadline.eventType) }.getOrDefault(JudicialEventType.PLAZO_PROCESAL)
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (deadline.isCompleted)
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-            else if (isUrgent)
-                Color(0xFFFEF2F2)
-            else
-                MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (deadline.isCompleted) 0.dp else 2.dp),
+    Surface(
+        color = when {
+            deadline.isCompleted -> MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+            isUrgent -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onToggle) {
@@ -329,16 +316,15 @@ fun DeadlineCard(
                     else
                         Icons.Default.RadioButtonUnchecked,
                     contentDescription = "Marcar Cumplido",
-                    tint = if (deadline.isCompleted)
-                        Color(0xFF10B981)
-                    else if (isUrgent)
-                        Color(0xFFEF4444)
-                    else
-                        MaterialTheme.colorScheme.primary
+                    tint = when {
+                        deadline.isCompleted -> StatusResolved
+                        isUrgent -> StatusUrgent
+                        else -> GoldDeep
+                    }
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -359,14 +345,14 @@ fun DeadlineCard(
 
                     if (!deadline.isCompleted) {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = if (isUrgent) Color(0xFFEF4444) else MaterialTheme.colorScheme.primaryContainer
+                            shape = RoundedCornerShape(5.dp),
+                            color = if (isUrgent) StatusUrgent else GoldDeep.copy(alpha = 0.16f)
                         ) {
                             Text(
                                 text = "${deadline.businessDaysRemaining} d. háb.",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isUrgent) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = if (isUrgent) Color.White else GoldDeep,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -385,7 +371,8 @@ fun DeadlineCard(
                         text = deadline.description,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 2.dp),
+                        maxLines = 2
                     )
                 }
 
@@ -404,7 +391,7 @@ fun DeadlineCard(
                         text = "Vence: $dateStr (${deadline.reminderHour}:00h) • Aviso ${deadline.reminderDaysBefore}d antes" +
                             if (deadline.alertSent) " • Notificado" else "",
                         fontSize = 10.sp,
-                        color = if (isUrgent) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isUrgent) StatusUrgent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (isUrgent) FontWeight.Bold else FontWeight.Normal
                     )
                 }
@@ -450,7 +437,16 @@ fun NewDeadlineDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agendar Actuación / Plazo Judicial", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                "Agendar Actuación / Plazo Judicial",
+                fontFamily = MaterialTheme.typography.headlineSmall.fontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -467,7 +463,8 @@ fun NewDeadlineDialog(
                         FilterChip(
                             selected = selectedType == t,
                             onClick = { selectedType = t },
-                            label = { Text(t.label, fontSize = 10.sp) }
+                            label = { Text(t.label, fontSize = 10.sp) },
+                            colors = lexiaFilterChipColors()
                         )
                     }
                 }
@@ -485,7 +482,8 @@ fun NewDeadlineDialog(
                                     selectedCaseId = c.id
                                     caseTitle = "${c.caseNumber} - ${c.title}"
                                 },
-                                label = { Text(c.caseNumber, fontSize = 10.sp) }
+                                label = { Text(c.caseNumber, fontSize = 10.sp) },
+                                colors = lexiaFilterChipColors()
                             )
                         }
                     }
@@ -530,7 +528,8 @@ fun NewDeadlineDialog(
                         FilterChip(
                             selected = reminderDays == daysBefore,
                             onClick = { reminderDays = daysBefore },
-                            label = { Text("${daysBefore}d antes", fontSize = 10.sp) }
+                            label = { Text("${daysBefore}d antes", fontSize = 10.sp) },
+                            colors = lexiaFilterChipColors()
                         )
                     }
                 }
@@ -549,7 +548,11 @@ fun NewDeadlineDialog(
                 ) {
                     Column {
                         Text("Plazo Fatal / Perentorio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Text("Requiere validación profesional (Art. 145 CPC)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Requiere validación profesional (Art. 145 CPC)",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Switch(checked = isFatal, onCheckedChange = { isFatal = it })
                 }
