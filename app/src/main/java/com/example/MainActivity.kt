@@ -101,6 +101,7 @@ fun LexiaMainApp(viewModel: LexiaViewModel) {
                     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
                     val isGenerating by viewModel.isChatGenerating.collectAsStateWithLifecycle()
                     val inputText by viewModel.chatInputText.collectAsStateWithLifecycle()
+                    val chatError by viewModel.chatError.collectAsStateWithLifecycle()
 
                     ChatScreen(
                         messages = messages,
@@ -108,7 +109,10 @@ fun LexiaMainApp(viewModel: LexiaViewModel) {
                         inputText = inputText,
                         userProfile = userProfile,
                         onInputChanged = { viewModel.onChatInputChanged(it) },
-                        onSendMessage = { viewModel.sendChatMessage(it) }
+                        onSendMessage = { viewModel.sendChatMessage(it) },
+                        chatError = chatError,
+                        onRetryMessage = { viewModel.retryLastChatMessage() },
+                        onDismissError = { viewModel.dismissChatError() }
                     )
                 }
 

@@ -12,9 +12,10 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.LawArticle
 import com.example.data.model.LegalField
 import com.example.data.model.UserProfile
+import com.example.data.remote.AssistantApiClient
+import com.example.data.remote.AssistantException
 import com.example.data.repository.LegalRepository
 import com.example.data.security.SecurityManager
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+/** Error mostrado en el chat, con la opción de reintentar la misma consulta. */
+data class ChatErrorState(
+    val message: String,
+    val canRetry: Boolean
+)
 
 enum class ScreenDestination(val title: String) {
     CHAT("Asistente IA"),
@@ -35,6 +42,7 @@ class LexiaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = LexiaDatabase.getDatabase(application)
     private val repository = LegalRepository(database.lexiaDao())
+    private val assistantClient = AssistantApiClient()
 
     // Active screen navigation
     private val _currentScreen = MutableStateFlow(ScreenDestination.CHAT)
@@ -70,6 +78,11 @@ class LexiaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _chatInputText = MutableStateFlow("")
     val chatInputText: StateFlow<String> = _chatInputText.asStateFlow()
+
+    private val _chatError = MutableStateFlow<ChatErrorState?>(null)
+    val chatError: StateFlow<ChatErrorState?> = _chatError.asStateFlow()
+
+    private var failedPrompt: String? = null
 
     // Laws Search State
     private val _lawSearchQuery = MutableStateFlow("")
@@ -181,26 +194,50 @@ class LexiaViewModel(application: Application) : AndroidViewModel(application) {
             _chatInputText.value = ""
         }
 
+        requestAssistantAnswer(prompt)
+    }
+
+    /** Reintenta la última consulta fallida sin volver a agregar el mensaje del usuario. */
+    fun retryLastChatMessage() {
+        val prompt = failedPrompt ?: return
+        if (_isChatGenerating.value) return
+        requestAssistantAnswer(prompt)
+    }
+
+    fun dismissChatError() {
+        _chatError.value = null
+        failedPrompt = null
+    }
+
+    private fun requestAssistantAnswer(prompt: String) {
+        if (_isChatGenerating.value) return
         _isChatGenerating.value = true
+        _chatError.value = null
+        failedPrompt = prompt
 
         viewModelScope.launch {
-            // Slight delay to simulate natural streaming/thinking
-            delay(400)
-            val isPro = _userProfile.value == UserProfile.ABOGADO
-            val response = repository.generateLegalResponse(prompt, isPro)
+            val result = assistantClient.ask(prompt, _userProfile.value)
 
-            val aiMessage = ChatMessage(
-                id = UUID.randomUUID().toString(),
-                isFromUser = false,
-                text = response.text,
-                citations = response.citations,
-                isDraftTemplate = response.isDraftTemplate,
-                suggestedFollowUps = response.suggestedFollowUps
-            )
-            _chatMessages.value = _chatMessages.value + aiMessage
+            result.onSuccess { answer ->
+                _chatMessages.value = _chatMessages.value + ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    isFromUser = false,
+                    text = answer.text,
+                    citations = answer.citations,
+                    isDraftTemplate = answer.isDraftTemplate,
+                    suggestedFollowUps = answer.suggestedFollowUps
+                )
+                failedPrompt = null
+                addAuditLog("Consulta procesada por Gemini: '${prompt.take(30)}...'")
+            }.onFailure { error ->
+                val message = error.message ?: "No se pudo obtener respuesta del asistente."
+                val canRetry = (error as? AssistantException)?.retryable ?: true
+                if (!canRetry) failedPrompt = null
+                _chatError.value = ChatErrorState(message = message, canRetry = canRetry)
+                addAuditLog("Fallo al consultar el asistente: ${message.take(60)}")
+            }
+
             _isChatGenerating.value = false
-
-            addAuditLog("Consulta procesada por IA Jurídica: '${prompt.take(30)}...'")
         }
     }
 

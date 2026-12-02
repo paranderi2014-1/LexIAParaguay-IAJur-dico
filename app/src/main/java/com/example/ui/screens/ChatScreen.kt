@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ChatMessage
 import com.example.data.model.UserProfile
+import com.example.ui.viewmodel.ChatErrorState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,6 +70,9 @@ fun ChatScreen(
     userProfile: UserProfile,
     onInputChanged: (String) -> Unit,
     onSendMessage: (String?) -> Unit,
+    chatError: ChatErrorState? = null,
+    onRetryMessage: () -> Unit = {},
+    onDismissError: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -174,6 +179,61 @@ fun ChatScreen(
                         onSendMessage(suggestion)
                     }
                 )
+            }
+        }
+
+        // Assistant error with retry action
+        AnimatedVisibility(visible = chatError != null) {
+            chatError?.let { error ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = error.message,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = onDismissError) {
+                                Text("Descartar", fontSize = 12.sp)
+                            }
+                            if (error.canRetry) {
+                                TextButton(
+                                    onClick = onRetryMessage,
+                                    enabled = !isGenerating,
+                                    modifier = Modifier.testTag("chat_retry_button")
+                                ) {
+                                    Text(
+                                        text = "Reintentar",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

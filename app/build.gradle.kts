@@ -20,6 +20,14 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // URL del backend propio del asistente (guarda la clave de Gemini).
+    // Se configura por entorno: -PassistantBackendUrl=... o ASSISTANT_BACKEND_URL.
+    // El valor por defecto apunta al host desde el emulador Android (10.0.2.2).
+    val assistantBackendUrl = (findProperty("assistantBackendUrl") as String?)
+      ?: System.getenv("ASSISTANT_BACKEND_URL")
+      ?: "http://10.0.2.2:8080"
+    buildConfigField("String", "ASSISTANT_BACKEND_URL", "\"$assistantBackendUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +84,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // Se inyecta como buildConfigField desde Gradle, no desde .env.
+  ignoreList.add("ASSISTANT_BACKEND_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
